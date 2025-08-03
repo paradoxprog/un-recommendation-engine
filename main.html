@@ -1,0 +1,298 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Un-Recommendation Engine - Analyze</title>
+    <style>
+        /* * CSS for the Main Application
+         * All styles are self-contained in this file.
+        */
+        @import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;700&display=swap');
+
+        /* Consistent color scheme with the landing page */
+        :root {
+            --primary-bg: #121212;
+            --secondary-bg: #1e1e1e;
+            --text-color: #e0e0e0;
+            --accent-color: #03dac6;
+            --accent-hover: #018786;
+            --input-bg: #2a2a2a;
+            --error-color: #cf6679;
+        }
+
+        body {
+            font-family: 'Inter', sans-serif;
+            background-color: var(--primary-bg);
+            color: var(--text-color);
+            margin: 0;
+            padding: 20px;
+            box-sizing: border-box;
+        }
+
+        /* Main container for the tool */
+        .container {
+            max-width: 700px;
+            margin: 40px auto;
+            background-color: var(--secondary-bg);
+            padding: 30px 40px;
+            border-radius: 12px;
+            box-shadow: 0 10px 30px rgba(0, 0, 0, 0.5);
+            border: 1px solid #333;
+        }
+
+        h1 {
+            text-align: center;
+            color: var(--accent-color);
+            margin-bottom: 2rem;
+        }
+
+        /* Input field and button group */
+        .input-group {
+            display: flex;
+            flex-wrap: wrap; /* Allows button to wrap on small screens */
+            gap: 10px;
+            margin-bottom: 2rem;
+        }
+
+        #urlInput {
+            flex-grow: 1;
+            padding: 15px;
+            font-size: 1rem;
+            border-radius: 8px;
+            border: 1px solid #444;
+            background-color: var(--input-bg);
+            color: var(--text-color);
+            min-width: 200px; /* Ensures input is usable on small screens */
+        }
+        
+        #urlInput:focus {
+            outline: none;
+            border-color: var(--accent-color);
+            box-shadow: 0 0 0 3px rgba(3, 218, 198, 0.2);
+        }
+
+        #analyzeBtn {
+            padding: 15px 25px;
+            font-size: 1rem;
+            font-weight: bold;
+            background-color: var(--accent-color);
+            color: var(--primary-bg);
+            border: none;
+            border-radius: 8px;
+            cursor: pointer;
+            transition: background-color 0.3s ease;
+            flex-shrink: 0;
+        }
+        
+        #analyzeBtn:hover:not(:disabled) {
+            background-color: var(--accent-hover);
+        }
+
+        #analyzeBtn:disabled {
+            background-color: #555;
+            cursor: not-allowed;
+        }
+
+        /* Loading spinner animation */
+        .loader {
+            border: 5px solid #f3f3f330; /* Lighter border */
+            border-top: 5px solid var(--accent-color);
+            border-radius: 50%;
+            width: 40px;
+            height: 40px;
+            animation: spin 1s linear infinite;
+            margin: 30px auto;
+            display: none; /* Hidden by default */
+        }
+        
+        @keyframes spin {
+            0% { transform: rotate(0deg); }
+            100% { transform: rotate(360deg); }
+        }
+
+        /* Styling for the results area */
+        #results {
+            margin-top: 2rem;
+        }
+        
+        .result-item {
+            background-color: var(--input-bg);
+            padding: 20px;
+            border-radius: 8px;
+            margin-bottom: 15px;
+            border-left: 4px solid var(--accent-color);
+            animation: fadeIn 0.5s ease-out;
+        }
+
+        @keyframes fadeIn {
+            from { opacity: 0; transform: translateY(10px); }
+            to { opacity: 1; transform: translateY(0); }
+        }
+        
+        .result-item h3 {
+            margin: 0 0 8px 0;
+            color: var(--text-color);
+        }
+        
+        .result-item p {
+            margin: 0 0 15px 0;
+            color: #aaa;
+            font-size: 0.9rem;
+            line-height: 1.5;
+        }
+
+        .result-item a {
+            color: var(--accent-color);
+            text-decoration: none;
+            font-weight: bold;
+            transition: color 0.2s;
+        }
+        
+        .result-item a:hover {
+            text-decoration: underline;
+            color: #fff;
+        }
+
+        .error-message {
+            text-align: center;
+            color: var(--error-color);
+        }
+    </style>
+</head>
+<body>
+
+    <div class="container">
+        <h1>Un-Recommendation Engine</h1>
+        <div class="input-group">
+            <input type="text" id="urlInput" placeholder="Paste a YouTube link here...">
+            <button id="analyzeBtn">Analyze</button>
+        </div>
+        <div class="loader" id="loader"></div>
+        <div id="results"></div>
+    </div>
+
+    <script>
+        // JavaScript for the Main Application with YouTube Data API V3 and Gemini API
+        const analyzeBtn = document.getElementById('analyzeBtn');
+        const urlInput = document.getElementById('urlInput');
+        const resultsDiv = document.getElementById('results');
+        const loader = document.getElementById('loader');
+
+        // --- API KEYS ---
+        // IMPORTANT: In a real app, these keys should be on a server, not in client-side code.
+        const YOUTUBE_API_KEY = 'AIzaSyBFEl1D3W9Fgj53Pq_Ax0uMGxqLLgf7fzg';
+        const GEMINI_API_KEY = 'AIzaSyCU_ladFwtZYf0zsje06yYJ7aOv_a-I7wY'; 
+
+        analyzeBtn.addEventListener('click', analyzeUrl);
+
+        function getYouTubeId(url) {
+            const regExp = /^.*(youtu.be\/|v\/|u\/\w\/|embed\/|watch\?v=|\&v=)([^#\&\?]*).*/;
+            const match = url.match(regExp);
+            return (match && match[2].length === 11) ? match[2] : null;
+        }
+
+        // ** NEW FUNCTION: Gets an un-recommendation from the Gemini AI **
+        async function getUnrecommendationFromAI(title, description) {
+            const textToAnalyze = `Title: ${title}\nDescription: ${description}`;
+            
+            // This is the prompt we send to the AI. We ask for a JSON response for easy parsing.
+            const prompt = `Analyze the following YouTube video content. Identify the main topic. Then, suggest a completely different and unrelated topic that would broaden a person's perspective. Respond ONLY with a valid JSON object like this: {"original_topic": "your identified topic", "opposite_topic": "your suggested opposite topic", "opposite_query": "a good search query for the opposite topic"}\n\nCONTENT:\n${textToAnalyze}`;
+
+            const geminiApiUrl = `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash-preview-05-20:generateContent?key=${GEMINI_API_KEY}`;
+            
+            const payload = {
+                contents: [{
+                    parts: [{ text: prompt }]
+                }]
+            };
+
+            const response = await fetch(geminiApiUrl, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify(payload)
+            });
+
+            if (!response.ok) {
+                throw new Error('The AI model could not be reached. Check your Gemini API Key.');
+            }
+
+            const data = await response.json();
+            const aiResponseText = data.candidates[0].content.parts[0].text;
+            
+            // Clean the response to ensure it's valid JSON
+            const jsonString = aiResponseText.replace(/```json/g, '').replace(/```/g, '').trim();
+            
+            return JSON.parse(jsonString);
+        }
+
+        async function analyzeUrl() {
+            const url = urlInput.value.trim();
+            resultsDiv.innerHTML = '';
+
+            if (!url) {
+                resultsDiv.innerHTML = '<p class="error-message">Please paste a YouTube URL first.</p>';
+                return;
+            }
+
+            const videoId = getYouTubeId(url);
+            if (!videoId) {
+                resultsDiv.innerHTML = '<p class="error-message">Could not find a valid YouTube Video ID in that URL.</p>';
+                return;
+            }
+
+            analyzeBtn.disabled = true;
+            loader.style.display = 'block';
+
+            try {
+                // Step 1: Get video details from YouTube API
+                const youtubeApiUrl = `https://www.googleapis.com/youtube/v3/videos?part=snippet&id=${videoId}&key=${YOUTUBE_API_KEY}`;
+                const youtubeResponse = await fetch(youtubeApiUrl);
+                const youtubeData = await youtubeResponse.json();
+
+                if (youtubeData.error) throw new Error(`YouTube API Error: ${youtubeData.error.message}`);
+                if (!youtubeData.items || youtubeData.items.length === 0) throw new Error('Video not found via YouTube API.');
+                
+                const snippet = youtubeData.items[0].snippet;
+                console.log(`Analyzing Title: "${snippet.title}"`);
+
+                // Step 2: Get un-recommendation from Gemini AI
+                const aiSuggestion = await getUnrecommendationFromAI(snippet.title, snippet.description);
+                
+                // Step 3: Display the AI-powered results
+                displayResults(aiSuggestion.original_topic, aiSuggestion);
+
+            } catch (error) {
+                console.error("Analysis Error:", error);
+                resultsDiv.innerHTML = `<p class="error-message">Error: ${error.message}. Please check your API keys and the console for more details.</p>`;
+            } finally {
+                analyzeBtn.disabled = false;
+                loader.style.display = 'none';
+            }
+        }
+
+        function displayResults(originalTopic, opposite) {
+            // The 'opposite' object now comes directly from the AI
+            resultsDiv.innerHTML = `
+                <p style="text-align:center; color:#aaa;">The AI determined the video is about "<b>${originalTopic}</b>". Here is a suggestion to broaden your perspective:</p>
+                <div class="result-item">
+                    <h3>Explore: ${opposite.opposite_topic}</h3>
+                    <p>A completely different genre to broaden your horizons.</p>
+                    <a href="https://www.youtube.com/results?search_query=${encodeURIComponent(opposite.opposite_query)}" target="_blank" rel="noopener noreferrer">
+                        Search YouTube for "${opposite.opposite_query}" &rarr;
+                    </a>
+                </div>
+                <div class="result-item">
+                    <h3>Read About: The History of ${opposite.opposite_topic}</h3>
+                    <p>Understanding the background of a different field can be insightful.</p>
+                    <a href="https://en.wikipedia.org/wiki/${encodeURIComponent(opposite.opposite_topic)}" target="_blank" rel="noopener noreferrer">
+                        Read on Wikipedia &rarr;
+                    </a>
+                </div>
+            `;
+        }
+
+    </script>
+
+</body>
+</html>
